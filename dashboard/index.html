@@ -1,0 +1,957 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>ESP32 · Sensor Hall · Monitor</title>
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js"></script>
+<style>
+/* ============================================================
+   RESET & VARIABLES
+   ============================================================ */
+*,*::before,*::after{margin:0;padding:0;box-sizing:border-box}
+:root{
+  --bg:#080e1a;
+  --glass:rgba(17,24,39,.72);
+  --glass-border:rgba(255,255,255,.06);
+  --glass-hover:rgba(255,255,255,.10);
+  --text:#e8edf5;
+  --text-dim:#6b7a99;
+  --text-dimmer:#3d4a66;
+  --blue:#5b9aff;
+  --purple:#8b7cf7;
+  --green:#34d399;
+  --red:#f87171;
+  --pink:#f472b6;
+  --cyan:#22d3ee;
+  --orange:#fb923c;
+  --font:"Inter","Segoe UI",system-ui,-apple-system,sans-serif;
+  --mono:"JetBrains Mono","Fira Code","Cascadia Code","Courier New",monospace;
+  --r:14px;
+  --rs:10px;
+}
+html{font-size:15px}
+body{
+  font-family:var(--font);
+  background:var(--bg);
+  color:var(--text);
+  min-height:100vh;
+  padding:16px;
+  overflow-x:hidden;
+  background-image:
+    radial-gradient(ellipse 800px 600px at 10% 0%,rgba(91,154,255,.04),transparent),
+    radial-gradient(ellipse 600px 800px at 90% 100%,rgba(139,124,247,.04),transparent),
+    radial-gradient(ellipse 400px 400px at 50% 50%,rgba(34,211,238,.015),transparent);
+}
+.container{max-width:1260px;margin:0 auto}
+
+/* ============================================================
+   GLASS CARD
+   ============================================================ */
+.glass{
+  background:var(--glass);
+  backdrop-filter:blur(16px);
+  -webkit-backdrop-filter:blur(16px);
+  border:1px solid var(--glass-border);
+  border-radius:var(--r);
+  transition:border-color .25s,transform .25s,box-shadow .25s;
+}
+.glass:hover{border-color:rgba(255,255,255,.12);transform:translateY(-1px);box-shadow:0 8px 32px rgba(0,0,0,.25)}
+.glass-pad{padding:16px}
+.glass-pt{padding-top:16px;padding-left:16px;padding-right:16px}
+
+/* ============================================================
+   HEADER
+   ============================================================ */
+.header{
+  position:relative;
+  padding:24px 20px 20px;
+  margin-bottom:16px;
+  text-align:center;
+  overflow:hidden;
+}
+.header::before{
+  content:'';position:absolute;top:0;left:0;right:0;height:2px;
+  background:linear-gradient(90deg,transparent,var(--blue),var(--purple),var(--cyan),transparent);
+  background-size:200% 100%;
+  animation:gradientSlide 4s ease infinite;
+}
+@keyframes gradientSlide{
+  0%,100%{background-position:0% 50%}
+  50%{background-position:100% 50%}
+}
+.header .glow{
+  position:absolute;top:-60px;left:50%;transform:translateX(-50%);
+  width:300px;height:120px;
+  background:radial-gradient(ellipse, rgba(91,154,255,.08) 0%,transparent 70%);
+  pointer-events:none;
+}
+.header h1{
+  font-size:clamp(1.3rem,4.5vw,2rem);
+  font-weight:700;
+  letter-spacing:-.02em;
+  background:linear-gradient(135deg,var(--blue),var(--purple),var(--cyan));
+  -webkit-background-clip:text;
+  -webkit-text-fill-color:transparent;
+  background-clip:text;
+}
+.header .subtitle{
+  font-size:.82rem;
+  color:var(--text-dim);
+  margin-top:5px;
+}
+.badges{
+  display:flex;flex-wrap:wrap;gap:8px;
+  justify-content:center;margin-top:12px;
+}
+.badge{
+  display:inline-flex;align-items:center;gap:6px;
+  padding:5px 16px;border-radius:20px;
+  font-size:.7rem;font-weight:500;
+  border:1px solid var(--glass-border);
+  background:rgba(255,255,255,.03);
+  color:var(--text-dim);
+  letter-spacing:.02em;
+  transition:background .2s,border-color .2s;
+}
+.badge:hover{background:rgba(255,255,255,.07);border-color:rgba(255,255,255,.1)}
+.badge .dot{
+  width:7px;height:7px;border-radius:50%;display:inline-block;
+  animation:pulse 1.8s ease-in-out infinite;
+}
+.badge .dot.on{background:var(--green);box-shadow:0 0 10px rgba(52,211,153,.4)}
+.badge .dot.err{background:var(--red);box-shadow:0 0 10px rgba(248,113,113,.4)}
+.badge .dot.off{background:var(--text-dimmer)}
+@keyframes pulse{0%,100%{opacity:1}50%{opacity:.3}}
+
+/* ============================================================
+   STAT CARDS
+   ============================================================ */
+.stat-grid{
+  display:grid;gap:12px;margin-bottom:16px;
+  grid-template-columns:repeat(4,1fr);
+}
+@media(max-width:700px){.stat-grid{grid-template-columns:repeat(2,1fr)}}
+.stat-card{
+  position:relative;padding:16px 14px;overflow:hidden;
+}
+.stat-card .accent{
+  position:absolute;top:0;left:0;width:3px;height:100%;
+  border-radius:0 2px 2px 0;
+}
+.stat-card .label{
+  font-size:.62rem;text-transform:uppercase;letter-spacing:1.2px;
+  color:var(--text-dim);margin-bottom:3px;
+}
+.stat-card .value{
+  font-size:clamp(1rem,3vw,1.6rem);
+  font-weight:700;font-family:var(--mono);
+  line-height:1.2;
+}
+.stat-card .sub{
+  font-size:.6rem;color:var(--text-dimmer);margin-top:3px;
+}
+.stat-card .mini{
+  font-size:.68rem;color:var(--text-dim);margin-top:5px;
+}
+
+/* Magnet status pill */
+.magnet-pill{
+  display:inline-flex;align-items:center;gap:6px;
+  padding:6px 18px;border-radius:30px;
+  font-weight:600;font-size:.82rem;
+  transition:all .35s ease;
+  margin-top:3px;
+}
+.magnet-pill.none{
+  background:rgba(255,255,255,.03);color:var(--text-dim);
+  border:1px solid var(--glass-border);
+}
+.magnet-pill.detected{
+  background:rgba(52,211,153,.1);color:var(--green);
+  border:1px solid rgba(52,211,153,.25);
+  box-shadow:0 0 20px rgba(52,211,153,.08),inset 0 0 20px rgba(52,211,153,.03);
+}
+.magnet-pill.strong{
+  background:rgba(248,113,113,.1);color:var(--red);
+  border:1px solid rgba(248,113,113,.25);
+  box-shadow:0 0 20px rgba(248,113,113,.08),inset 0 0 20px rgba(248,113,113,.03);
+}
+
+/* ============================================================
+   CHARTS
+   ============================================================ */
+.charts-grid{
+  display:grid;gap:14px;margin-bottom:16px;
+  grid-template-columns:1fr 1fr;
+}
+@media(max-width:760px){.charts-grid{grid-template-columns:1fr}}
+.chart-box{position:relative;padding:16px}
+.chart-box.full{grid-column:1/-1}
+.chart-box .ctitle{
+  display:flex;align-items:center;gap:8px;
+  font-size:.75rem;color:var(--text-dim);margin-bottom:12px;
+  letter-spacing:.02em;
+}
+.chart-box .ctitle .ind{
+  width:8px;height:8px;border-radius:50%;display:inline-block;
+}
+.chart-box .ctitle .live{
+  font-size:.55rem;text-transform:uppercase;letter-spacing:1px;
+  color:var(--green);margin-left:auto;
+  animation:livePulse 1.8s ease infinite;
+}
+@keyframes livePulse{0%,100%{opacity:1}50%{opacity:.35}}
+.chart-box canvas{width:100%!important;height:auto!important;max-height:240px}
+
+/* ============================================================
+   GAUGE
+   ============================================================ */
+.gauge-box{padding:16px;margin-bottom:16px}
+.gauge-box .gtitle{
+  font-size:.75rem;color:var(--text-dim);margin-bottom:12px;
+  text-align:center;letter-spacing:.02em;
+}
+.gauge-track{
+  background:rgba(255,255,255,.04);
+  border-radius:10px;height:30px;overflow:hidden;
+  position:relative;
+}
+.gauge-fill{
+  height:100%;border-radius:10px;width:0%;
+  transition:width .35s cubic-bezier(.34,1.56,.64,1),background .4s;
+  position:relative;
+}
+.gauge-fill::after{
+  content:'';position:absolute;top:0;left:0;right:0;bottom:0;
+  background:linear-gradient(90deg,transparent,rgba(255,255,255,.08),transparent);
+}
+.gauge-labels{
+  display:flex;justify-content:space-between;
+  margin-top:7px;font-size:.55rem;color:var(--text-dimmer);
+}
+.gauge-label{
+  text-align:center;font-size:.8rem;color:var(--text-dim);
+  margin-top:8px;
+}
+
+/* ============================================================
+   BOTTOM GRID — Table + Events
+   ============================================================ */
+.bottom-grid{
+  display:grid;gap:14px;margin-bottom:16px;
+  grid-template-columns:1.5fr 1fr;
+}
+@media(max-width:700px){.bottom-grid{grid-template-columns:1fr}}
+
+.table-box{padding:16px;overflow:hidden}
+.table-box .ttitle{
+  font-size:.75rem;color:var(--text-dim);margin-bottom:10px;
+  letter-spacing:.02em;
+}
+.table-wrap{overflow-x:auto;overflow-y:auto;max-height:320px}
+.table-wrap table{
+  width:100%;border-collapse:collapse;
+  font-size:.68rem;
+}
+.table-wrap th{
+  text-align:left;font-weight:500;text-transform:uppercase;
+  letter-spacing:.5px;padding:7px 10px 7px 4px;
+  color:var(--text-dimmer);border-bottom:1px solid rgba(255,255,255,.04);
+  position:sticky;top:0;background:var(--glass);z-index:1;
+}
+.table-wrap td{
+  padding:7px 10px 7px 4px;
+  border-bottom:1px solid rgba(255,255,255,.03);
+  font-family:var(--mono);white-space:nowrap;
+}
+.table-wrap tr:hover td{background:rgba(255,255,255,.02)}
+.no-data{text-align:center;color:var(--text-dimmer);padding:30px 0;font-size:.8rem}
+
+/* Events log */
+.events-box{padding:16px;overflow:hidden}
+.events-box .etitle{
+  font-size:.75rem;color:var(--text-dim);margin-bottom:10px;
+  display:flex;justify-content:space-between;align-items:center;
+}
+.events-box .eclear{
+  font-size:.58rem;text-transform:uppercase;letter-spacing:.8px;
+  color:var(--text-dimmer);cursor:pointer;padding:3px 8px;
+  border-radius:4px;transition:color .2s,background .2s;
+  border:1px solid transparent;
+}
+.events-box .eclear:hover{color:var(--text);background:rgba(255,255,255,.04);border-color:var(--glass-border)}
+.events-log{
+  max-height:280px;overflow-y:auto;
+  display:flex;flex-direction:column;gap:3px;
+}
+.event-item{
+  display:flex;align-items:flex-start;gap:8px;
+  padding:6px 8px;border-radius:6px;
+  font-size:.68rem;line-height:1.4;
+  transition:background .2s;
+}
+.event-item:hover{background:rgba(255,255,255,.02)}
+.event-item .etime{
+  font-family:var(--mono);color:var(--text-dimmer);
+  white-space:nowrap;min-width:52px;font-size:.6rem;
+}
+.event-item .ebadge{
+  display:inline-block;padding:1px 7px;border-radius:4px;
+  font-size:.55rem;font-weight:600;text-transform:uppercase;
+  letter-spacing:.5px;white-space:nowrap;
+}
+.event-item .ebadge.info{background:rgba(91,154,255,.12);color:var(--blue)}
+.event-item .ebadge.warn{background:rgba(251,191,36,.12);color:#fbbf24}
+.event-item .ebadge.alert{background:rgba(52,211,153,.12);color:var(--green)}
+.event-item .ebadge.error{background:rgba(248,113,113,.12);color:var(--red)}
+.event-item .emsg{color:var(--text-dim);word-break:break-word}
+
+/* ============================================================
+   FOOTER
+   ============================================================ */
+.footer{
+  text-align:center;padding:18px;
+  font-size:.65rem;color:var(--text-dimmer);line-height:1.7;
+  border-top:1px solid rgba(255,255,255,.03);
+  margin-top:6px;
+}
+.footer .ts{color:var(--text-dim)}
+
+/* ============================================================
+   SCROLLBAR
+   ============================================================ */
+::-webkit-scrollbar{width:4px;height:4px}
+::-webkit-scrollbar-track{background:transparent}
+::-webkit-scrollbar-thumb{background:rgba(255,255,255,.06);border-radius:2px}
+::-webkit-scrollbar-thumb:hover{background:rgba(255,255,255,.1)}
+
+/* ============================================================
+   THEME PICKER
+   ============================================================ */
+.theme-toggle{
+  position:fixed;bottom:20px;right:20px;z-index:1000;
+  width:44px;height:44px;border-radius:50%;
+  background:var(--glass);backdrop-filter:blur(12px);
+  border:1px solid var(--glass-border);
+  display:flex;align-items:center;justify-content:center;
+  cursor:pointer;font-size:1.2rem;
+  transition:transform .3s,box-shadow .3s;
+  box-shadow:0 4px 20px rgba(0,0,0,.3);
+}
+.theme-toggle:hover{transform:scale(1.08);box-shadow:0 6px 28px rgba(0,0,0,.4)}
+.theme-panel{
+  position:fixed;bottom:76px;right:20px;z-index:999;
+  width:240px;padding:16px;
+  background:rgba(13,20,36,.92);backdrop-filter:blur(20px);
+  border:1px solid var(--glass-border);border-radius:var(--r);
+  box-shadow:0 8px 40px rgba(0,0,0,.4);
+  transform:scale(.9);opacity:0;pointer-events:none;
+  transform-origin:bottom right;
+  transition:transform .25s cubic-bezier(.34,1.56,.64,1),opacity .2s;
+}
+.theme-panel.open{transform:scale(1);opacity:1;pointer-events:auto}
+.theme-panel .tp-title{
+  font-size:.65rem;text-transform:uppercase;letter-spacing:1px;
+  color:var(--text-dim);margin-bottom:10px;
+}
+.theme-presets{
+  display:grid;grid-template-columns:repeat(5,1fr);gap:7px;
+  margin-bottom:10px;
+}
+.theme-swatch{
+  width:100%;aspect-ratio:1;border-radius:8px;cursor:pointer;
+  border:2px solid transparent;transition:border-color .2s,transform .15s;
+  position:relative;
+}
+.theme-swatch:hover{transform:scale(1.12);z-index:2}
+.theme-swatch.active{border-color:#fff;box-shadow:0 0 12px rgba(255,255,255,.15)}
+.theme-swatch .check{
+  position:absolute;top:50%;left:50%;transform:translate(-50%,-50%);
+  font-size:.6rem;opacity:0;transition:opacity .2s;
+}
+.theme-swatch.active .check{opacity:1}
+.theme-custom{
+  display:flex;align-items:center;gap:10px;
+  padding-top:8px;border-top:1px solid rgba(255,255,255,.06);
+}
+.theme-custom label{
+  font-size:.6rem;text-transform:uppercase;letter-spacing:.6px;
+  color:var(--text-dimmer);white-space:nowrap;
+}
+.theme-custom input[type=color]{
+  width:32px;height:32px;border-radius:6px;cursor:pointer;
+  border:1px solid var(--glass-border);background:transparent;
+  padding:2px;
+}
+.theme-custom input[type=color]::-webkit-color-swatch-wrapper{padding:0}
+.theme-custom input[type=color]::-webkit-color-swatch{border:none;border-radius:4px}
+.theme-custom .hex-label{
+  font-family:var(--mono);font-size:.65rem;
+  color:var(--text-dim);margin-left:auto;
+}
+.theme-reset{
+  display:block;width:100%;margin-top:8px;
+  padding:5px;border-radius:6px;cursor:pointer;
+  background:rgba(255,255,255,.03);border:1px solid var(--glass-border);
+  color:var(--text-dimmer);font-size:.6rem;text-transform:uppercase;
+  letter-spacing:.8px;transition:all .2s;text-align:center;
+}
+.theme-reset:hover{background:rgba(255,255,255,.07);color:var(--text)}
+</style>
+</head>
+<body>
+<div class="container">
+
+<!-- ============= HEADER ============= -->
+<div class="header glass glass-pad">
+  <div class="glow"></div>
+  <h1>🧲 Sensor Hall · ESP32</h1>
+  <div class="subtitle">
+    Monitoreo en tiempo real · Baseline ~65490 raw · vía WiFi · <span id="fwVersion">v1.2.0</span>
+  </div>
+  <div class="badges">
+    <span class="badge"><span class="dot on" id="dotStatus"></span><span id="txtStatus">Conectado</span></span>
+    <span class="badge" id="badgeSamples">📊 0 muestras</span>
+    <span class="badge" id="badgeTime">🕐 --:--:--</span>
+    <span class="badge" id="badgeRssi">📶 -- dBm</span>
+  </div>
+</div>
+
+<!-- ============= STAT CARDS ============= -->
+<div class="stat-grid">
+  <div class="glass stat-card">
+    <div class="accent" style="background:linear-gradient(180deg,var(--blue),#3b82f6)"></div>
+    <div class="label">Valor Raw</div>
+    <div class="value" style="color:var(--blue)" id="rawValue">0</div>
+    <div class="sub">ADC sin escala · 12-bit</div>
+  </div>
+  <div class="glass stat-card">
+    <div class="accent" style="background:linear-gradient(180deg,var(--purple),#7c3aed)"></div>
+    <div class="label">Voltaje</div>
+    <div class="value" style="color:var(--purple)" id="mvValue">0 <span style="font-size:.5em;font-weight:400;color:var(--text-dimmer)">mV</span></div>
+    <div class="sub">Tensión aproximada</div>
+  </div>
+  <div class="glass stat-card">
+    <div class="accent" style="background:linear-gradient(180deg,var(--green),#10b981)"></div>
+    <div class="label">Desviación</div>
+    <div class="value" style="color:var(--green)" id="deltaValue">0 <span style="font-size:.5em;font-weight:400;color:var(--text-dimmer)">δ</span></div>
+    <div class="sub" id="deltaLabel">vs baseline 65490</div>
+  </div>
+  <div class="glass stat-card">
+    <div class="accent" style="background:linear-gradient(180deg,var(--cyan),#06b6d4)"></div>
+    <div class="label">Campo Magnético</div>
+    <div><span class="magnet-pill none" id="magnetIndicator">⚪ Sin imán</span></div>
+    <div class="sub" id="magnetStrength" style="margin-top:2px">Esperando datos…</div>
+  </div>
+</div>
+
+<!-- ============= SECOND ROW — Stats detail ============= -->
+<div class="stat-grid" style="grid-template-columns:repeat(3,1fr);margin-bottom:14px">
+  <div class="glass stat-card">
+    <div class="accent" style="background:linear-gradient(180deg,var(--orange),#ea580c)"></div>
+    <div class="label">Min · Máx · Prom</div>
+    <div class="value" style="font-size:clamp(.85rem,2.5vw,1.1rem)">
+      <span class="value" style="color:var(--blue);display:inline" id="statMin">--</span>
+      <span style="color:var(--text-dimmer)"> · </span>
+      <span class="value" style="color:var(--red);display:inline" id="statMax">--</span>
+      <span style="color:var(--text-dimmer)"> · </span>
+      <span class="value" style="color:var(--green);display:inline" id="statAvg">--</span>
+    </div>
+    <div class="sub">últimas 120 muestras</div>
+  </div>
+  <div class="glass stat-card">
+    <div class="accent" style="background:linear-gradient(180deg,var(--pink),#db2777)"></div>
+    <div class="label">Estabilidad (σ)</div>
+    <div class="value" style="font-size:clamp(.85rem,2.5vw,1.1rem)" id="stabilityValue">--</div>
+    <div class="sub" id="stabilityLabel">desviación estándar</div>
+  </div>
+  <div class="glass stat-card">
+    <div class="accent" style="background:linear-gradient(180deg,var(--cyan),#0891b2)"></div>
+    <div class="label">Rango</div>
+    <div class="value" style="font-size:clamp(.7rem,2.2vw,.95rem);color:var(--cyan)" id="rangeValue">--</div>
+    <div class="sub">diferencia máx − mín</div>
+  </div>
+</div>
+
+<!-- ============= CHARTS ============= -->
+<div class="charts-grid">
+  <div class="glass chart-box full">
+    <div class="ctitle">
+      <span class="ind" style="background:var(--blue);box-shadow:0 0 8px rgba(91,154,255,.3)"></span>
+      Valor Raw · últimos 60 s
+      <span class="live">⚡ LIVE</span>
+    </div>
+    <canvas id="chartRaw"></canvas>
+  </div>
+  <div class="glass chart-box">
+    <div class="ctitle">
+      <span class="ind" style="background:var(--purple);box-shadow:0 0 8px rgba(139,124,247,.3)"></span>
+      Voltaje (mV)
+      <span class="live">⚡ LIVE</span>
+    </div>
+    <canvas id="chartMv"></canvas>
+  </div>
+  <div class="glass chart-box">
+    <div class="ctitle">
+      <span class="ind" style="background:var(--cyan);box-shadow:0 0 8px rgba(34,211,238,.3)"></span>
+      Distribución de desviación
+    </div>
+    <canvas id="chartHisto"></canvas>
+  </div>
+</div>
+
+<!-- ============= GAUGE ============= -->
+<div class="glass gauge-box">
+  <div class="gtitle">🧲 Intensidad del campo magnético</div>
+  <div class="gauge-track">
+    <div class="gauge-fill" id="gaugeBar" style="width:0%;background:linear-gradient(90deg,#3b82f6,#6366f1)"></div>
+  </div>
+  <div class="gauge-labels">
+    <span>⚪ Sin campo</span><span>🔵 Débil</span><span>🟣 Mod.</span><span>🔴 Fuerte</span><span>💥 Extremo</span>
+  </div>
+  <div class="gauge-label" id="gaugeLabel">Esperando datos…</div>
+</div>
+
+<!-- ============= BOTTOM ROW ============= -->
+<div class="bottom-grid">
+  <div class="glass table-box">
+    <div class="ttitle">📋 Últimas lecturas</div>
+    <div class="table-wrap">
+      <table>
+        <thead><tr><th>#</th><th>Hora</th><th>Raw</th><th>mV</th><th>Δ</th><th>Estado</th></tr></thead>
+        <tbody id="recentTable">
+          <tr><td colspan="6" class="no-data">Esperando datos…</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </div>
+
+  <div class="glass events-box">
+    <div class="etitle">
+      <span>📜 Registro de eventos</span>
+      <span class="eclear" id="clearEvents">✕ Limpiar</span>
+    </div>
+    <div class="events-log" id="eventsLog">
+      <div class="event-item">
+        <span class="etime">--:--</span>
+        <span class="ebadge info">INFO</span>
+        <span class="emsg">Iniciando monitoreo…</span>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- ============= FOOTER ============= -->
+<div class="glass footer" style="border-top:none;margin-bottom:8px">
+  <div class="ts">🔄 Actualización cada 500 ms · última: <span id="lastUpdate">--:--:--</span></div>
+  <div>Raspberry Pi 5 → ESP32 (192.168.18.56) · <span id="uptimeDisplay">sesión 0 s</span></div>
+</div>
+</div>
+
+<!-- ============= THEME PICKER ============= -->
+<div class="theme-toggle" id="themeToggle" title="Cambiar fondo">🎨</div>
+<div class="theme-panel" id="themePanel">
+  <div class="tp-title">🎨 Tema · fondo</div>
+  <div class="theme-presets" id="themePresets">
+    <div class="theme-swatch" data-bg="#080e1a" title="Oscuro default" style="background:#080e1a"><span class="check">✓</span></div>
+    <div class="theme-swatch" data-bg="#0a1628" title="Azul medianoche" style="background:#0a1628"></div>
+    <div class="theme-swatch" data-bg="#0f0f14" title="Gris oscuro" style="background:#0f0f14"></div>
+    <div class="theme-swatch" data-bg="#0a1a1a" title="Verde bosque" style="background:#0a1a1a"></div>
+    <div class="theme-swatch" data-bg="#1a0a0a" title="Granate" style="background:#1a0a0a"></div>
+  </div>
+  <div class="theme-custom">
+    <label>Personalizado</label>
+    <input type="color" id="themeColorPicker" value="#080e1a">
+    <span class="hex-label" id="hexLabel">#080e1a</span>
+  </div>
+  <div class="theme-reset" id="themeReset">↺ Restaurar default</div>
+</div>
+
+<!-- ============================================================
+     JAVASCRIPT
+     ============================================================ -->
+<script>
+// ============================================================
+// CONFIG
+// ============================================================
+const MAX_PTS=120, BASELINE=65490, THRESH=20, STRONG=150;
+
+// ============================================================
+// STATE
+// ============================================================
+let raw=[], mv=[], labs=[], times=[];
+let chartRaw, chartMv, chartHisto;
+let lastData=null, lastEventState='none';
+const events=[];
+
+// ============================================================
+// CHART INIT HELPERS
+// ============================================================
+function grad(ctx,c1,c2,alpha1=.18,alpha2=0){
+  const g=ctx.createLinearGradient(0,0,0,220);
+  g.addColorStop(0,c1.replace(')',`,`+alpha1+`)`));
+  g.addColorStop(1,c1.replace(')',`,`+alpha2+`)`));
+  return g;
+}
+
+function baseChart(ctx,color,fillColor,label,cb){
+  return new Chart(ctx,{
+    type:'line',
+    data:{labels:[],datasets:[{
+      label,data:[],borderColor:color,
+      backgroundColor:fillColor||'transparent',
+      borderWidth:2,fill:!!fillColor,tension:.3,
+      pointRadius:0,pointHitRadius:12,
+    }]},
+    options:{
+      responsive:true,maintainAspectRatio:false,
+      animation:{duration:120},
+      interaction:{intersect:false,mode:'index'},
+      plugins:{
+        legend:{display:false},
+        tooltip:{
+          backgroundColor:'rgba(17,24,39,.92)',
+          titleColor:'#94a3b8',bodyColor:'#e2e8f0',
+          borderColor:'rgba(255,255,255,.08)',
+          borderWidth:1,cornerRadius:8,
+          padding:{x:10,y:8},
+          callbacks: cb ? {label:cb} : {},
+        }
+      },
+      scales:{
+        x:{
+          display:true,grid:{color:'rgba(255,255,255,.03)',display:false},
+          ticks:{color:'#3d4a66',maxTicksLimit:6,font:{size:9}},
+        },
+        y:{
+          display:true,grid:{color:'rgba(255,255,255,.04)'},
+          ticks:{color:'#3d4a66',font:{size:9}},
+        }
+      }
+    }
+  });
+}
+
+function initRawChart(ctx){
+  const g=ctx.createLinearGradient(0,0,0,220);
+  g.addColorStop(0,'rgba(91,154,255,.15)');
+  g.addColorStop(1,'rgba(91,154,255,0)');
+  return baseChart(ctx,'#5b9aff',g,'Hall Raw',ctx=>{
+    const d=ctx.parsed.y-BASELINE;
+    return `Raw: ${ctx.parsed.y}  (${((ctx.parsed.y/4095)*3300).toFixed(1)} mV)  ${d>=0?'+':''}${d} δ`;
+  });
+}
+function initMvChart(ctx){
+  const g=ctx.createLinearGradient(0,0,0,200);
+  g.addColorStop(0,'rgba(139,124,247,.13)');
+  g.addColorStop(1,'rgba(139,124,247,0)');
+  return baseChart(ctx,'#8b7cf7',g,'mV',ctx=>`${ctx.parsed.y.toFixed(1)} mV`);
+}
+
+function initHisto(ctx){
+  return new Chart(ctx,{
+    type:'bar',
+    data:{
+      labels:['« —','—','0','+','» +'],
+      datasets:[{
+        label:'Frecuencia',data:[0,0,0,0,0],
+        backgroundColor:['#3b82f6','#6366f1','#34d399','#f59e0b','#ef4444'],
+        borderRadius:{topLeft:4,topRight:4,bottomLeft:3,bottomRight:3},
+        borderSkipped:false,barPercentage:.65,
+      }]
+    },
+    options:{
+      responsive:true,maintainAspectRatio:false,
+      animation:{duration:180},
+      plugins:{
+        legend:{display:false},
+        tooltip:{
+          backgroundColor:'rgba(17,24,39,.92)',
+          titleColor:'#94a3b8',bodyColor:'#e2e8f0',
+          borderColor:'rgba(255,255,255,.08)',
+          borderWidth:1,cornerRadius:8,
+          callbacks:{label:ctx=>`${ctx.parsed.y} muestras`},
+        }
+      },
+      scales:{
+        x:{grid:{display:false},ticks:{color:'#3d4a66',font:{size:10}}},
+        y:{beginAtZero:true,grid:{color:'rgba(255,255,255,.04)'},
+           ticks:{color:'#3d4a66',font:{size:9},precision:0}},
+      }
+    }
+  });
+}
+
+// ============================================================
+// ADD EVENT
+// ============================================================
+function addEvent(type,msg){
+  const t=new Date();
+  const ts=t.toLocaleTimeString('es',{hour:'2-digit',minute:'2-digit',second:'2-digit'});
+  events.unshift({ts,type,msg});
+  if(events.length>50)events.pop();
+  renderEvents();
+}
+function renderEvents(){
+  const el=document.getElementById('eventsLog');
+  el.innerHTML=events.map(e=>{
+    const cls=e.type==='alert'?'alert':e.type==='warn'?'warn':e.type==='error'?'error':'info';
+    return `<div class="event-item"><span class="etime">${e.ts}</span><span class="ebadge ${cls}">${cls.toUpperCase()}</span><span class="emsg">${e.msg}</span></div>`;
+  }).join('');
+}
+
+// ============================================================
+// UPDATE UI
+// ============================================================
+function updateUI(data){
+  if(!data)return;
+  lastData=data;
+  const r=data.raw||0, m=data.mv||0;
+  const d=r-BASELINE, absD=Math.abs(d);
+
+  // --- Stat cards ---
+  document.getElementById('rawValue').textContent=r.toLocaleString();
+  document.getElementById('mvValue').innerHTML=`${m.toFixed(1)} <span style="font-size:.5em;font-weight:400;color:var(--text-dimmer)">mV</span>`;
+
+  const de=document.getElementById('deltaValue');
+  const dl=document.getElementById('deltaLabel');
+  de.innerHTML=`${d>=0?'+':''}${d} <span style="font-size:.5em;font-weight:400;color:var(--text-dimmer)">δ</span>`;
+  de.style.color=absD>THRESH?(d>0?'var(--green)':'var(--red)'):'var(--green)';
+  dl.textContent=absD>THRESH?'⚠️ Anomalía detectada':'vs baseline 65490';
+
+  // --- Magnet pill ---
+  const mi=document.getElementById('magnetIndicator');
+  const ms=document.getElementById('magnetStrength');
+  if(absD>STRONG){
+    mi.className='magnet-pill strong';
+    mi.innerHTML='<span>🧲🧲</span> ¡Campo fuerte!';
+    ms.textContent='💥 Magnético intenso';
+  }else if(absD>THRESH){
+    mi.className='magnet-pill detected';
+    mi.innerHTML='<span>🧲</span> ¡Imán detectado!';
+    ms.textContent=d?'Polo norte / acercando':'Polo sur / alejando';
+  }else{
+    mi.className='magnet-pill none';
+    mi.innerHTML='<span>⚪</span> Sin imán';
+    ms.textContent='Sin campo magnético';
+  }
+
+  // --- Events ---
+  const state=absD>STRONG?'strong':absD>THRESH?'detected':'none';
+  if(state!==lastEventState){
+    if(state==='detected')addEvent('alert','🧲 ¡Imán detectado!');
+    else if(state==='strong')addEvent('warn','💥 Campo magnético fuerte');
+    else if(lastEventState!=='none')addEvent('info','✅ Normalizado — sin campo');
+    lastEventState=state;
+  }
+
+  // --- Gauge ---
+  const gb=document.getElementById('gaugeBar');
+  const gl=document.getElementById('gaugeLabel');
+  const pct=Math.min(100,(absD/300)*100);
+  gb.style.width=pct+'%';
+  if(absD<THRESH){gl.textContent='⚪ Sin campo magnético';gb.style.background='linear-gradient(90deg,#3b82f6,#6366f1)';}
+  else if(absD<50){gl.textContent='🔵 Campo débil';gb.style.background='linear-gradient(90deg,#3b82f6,#8b5cf6)';}
+  else if(absD<150){gl.textContent='🟣 Campo moderado';gb.style.background='linear-gradient(90deg,#8b5cf6,#d946ef)';}
+  else if(absD<300){gl.textContent='🔴 Campo fuerte';gb.style.background='linear-gradient(90deg,#d946ef,#ec4899)';}
+  else{gl.textContent='💥 ¡Campo extremo!';gb.style.background='linear-gradient(90deg,#ec4899,#f43f5e)';}
+
+  // --- Status badges ---
+  document.getElementById('dotStatus').className='dot '+(data.error?'err':'on');
+  document.getElementById('txtStatus').textContent=data.error?'Error: '+data.error:'Conectado';
+  document.getElementById('badgeSamples').textContent=`📊 ${raw.length} muestras`;
+  const now=new Date();
+  document.getElementById('badgeTime').textContent=`🕐 ${now.toLocaleTimeString()}`;
+  document.getElementById('lastUpdate').textContent=now.toLocaleTimeString();
+  if(data.rssi!==undefined)document.getElementById('badgeRssi').textContent=`📶 ${data.rssi} dBm`;
+
+  // --- Chart data ---
+  const tl=now.toLocaleTimeString('es',{hour:'2-digit',minute:'2-digit',second:'2-digit'});
+  if(raw.length>=MAX_PTS){raw.shift();mv.shift();labs.shift();times.shift()}
+  raw.push(r);mv.push(m);labs.push(tl);times.push(now.getTime());
+
+  if(chartRaw){chartRaw.data.labels=[...labs];chartRaw.data.datasets[0].data=[...raw];chartRaw.update('none')}
+  if(chartMv){chartMv.data.labels=[...labs];chartMv.data.datasets[0].data=[...mv];chartMv.update('none')}
+
+  // --- Histogram ---
+  if(chartHisto&&raw.length>=3){
+    const recent=raw.slice(-20);
+    const bins=[0,0,0,0,0];
+    const edges=[-1000,-50,-10,10,50,1000];
+    recent.forEach(v=>{const dv=v-BASELINE;for(let i=0;i<edges.length-1;i++){if(dv>=edges[i]&&dv<edges[i+1]){bins[i]++;break}}});
+    chartHisto.data.datasets[0].data=bins;
+    chartHisto.update('none');
+  }
+
+  // --- Stats ---
+  if(raw.length>=2){
+    const mn=Math.min(...raw), mx=Math.max(...raw), avg=raw.reduce((a,b)=>a+b,0)/raw.length;
+    document.getElementById('statMin').textContent=mn;
+    document.getElementById('statMax').textContent=mx;
+    document.getElementById('statAvg').textContent=avg.toFixed(1);
+    document.getElementById('rangeValue').textContent=(mx-mn)+' δ';
+
+    const vari=raw.reduce((s,v)=>s+(v-avg)**2,0)/raw.length;
+    const std=Math.sqrt(vari);
+    const se=document.getElementById('stabilityValue'), sl=document.getElementById('stabilityLabel');
+    se.textContent=std.toFixed(1);
+    if(std<10){sl.textContent='✅ Muy estable';se.style.color='var(--green)'}
+    else if(std<30){sl.textContent='⚡ Poco ruido';se.style.color='#facc15'}
+    else if(std<80){sl.textContent='🌊 Ruido moderado';se.style.color='var(--orange)'}
+    else{sl.textContent='🔴 Alta fluctuación';se.style.color='var(--red)'}
+  }
+
+  // --- Recent table ---
+  const tb=document.getElementById('recentTable');
+  const l10=raw.slice(-10).reverse(), ll10=labs.slice(-10).reverse(), lm10=mv.slice(-10).reverse(), lt10=times.slice(-10).reverse();
+  if(!l10.length){
+    tb.innerHTML='<tr><td colspan="6" class="no-data">Esperando datos…</td></tr>';
+  }else{
+    tb.innerHTML=l10.map((v,i)=>{
+      const dv=v-BASELINE, ad=Math.abs(dv);
+      let st;
+      if(ad>STRONG)st='🧲🧲 Fuerte';
+      else if(ad>THRESH)st='🧲 Campo';
+      else st='⚪ Normal';
+      const t=new Date(lt10[i]||Date.now());
+      const ts=t.toLocaleTimeString('es',{hour:'2-digit',minute:'2-digit',second:'2-digit'});
+      return `<tr><td>${raw.length-i}</td><td>${ts}</td><td style="color:var(--blue)">${v}</td><td style="color:var(--purple)">${(lm10[i]||0).toFixed(1)}</td><td style="color:${ad>THRESH?(dv>0?'var(--green)':'var(--red)'):'var(--text-dimmer)'}">${dv>=0?'+':''}${dv}</td><td style="font-size:.62rem">${st}</td></tr>`;
+    }).join('');
+  }
+
+  // Uptime
+  const start=times[0]||Date.now();
+  document.getElementById('uptimeDisplay').textContent=`sesión ${Math.floor((Date.now()-start)/1000)} s`;
+}
+
+// ============================================================
+// SSE
+// ============================================================
+// THEME SYSTEM
+// ============================================================
+const THEMES=[
+  {bg:'#080e1a',name:'Oscuro default'},
+  {bg:'#0a1628',name:'Azul medianoche'},
+  {bg:'#0f0f14',name:'Gris oscuro'},
+  {bg:'#0a1a1a',name:'Verde bosque'},
+  {bg:'#1a0a0a',name:'Granate'},
+];
+function applyTheme(bg){
+  document.documentElement.style.setProperty('--bg',bg);
+  localStorage.setItem('hall_theme_bg',bg);
+}
+function initTheme(){
+  // Load saved
+  const saved=localStorage.getItem('hall_theme_bg');
+  if(saved){applyTheme(saved);document.getElementById('themeColorPicker').value=saved}
+  
+  // Toggle panel
+  document.getElementById('themeToggle').addEventListener('click',()=>{
+    document.getElementById('themePanel').classList.toggle('open');
+  });
+  // Close on click outside
+  document.addEventListener('click',e=>{
+    const p=document.getElementById('themePanel');
+    const t=document.getElementById('themeToggle');
+    if(!p.contains(e.target)&&!t.contains(e.target))p.classList.remove('open');
+  });
+  
+  // Presets
+  document.querySelectorAll('.theme-swatch').forEach(el=>{
+    el.addEventListener('click',()=>{
+      const bg=el.dataset.bg;
+      applyTheme(bg);
+      document.getElementById('themeColorPicker').value=bg;
+      document.getElementById('hexLabel').textContent=bg;
+      document.querySelectorAll('.theme-swatch').forEach(s=>s.classList.remove('active'));
+      el.classList.add('active');
+      addEvent('info','🎨 Tema: '+ (el.title||'personalizado'));
+    });
+  });
+  
+  // Custom color picker
+  document.getElementById('themeColorPicker').addEventListener('input',e=>{
+    const bg=e.target.value;
+    applyTheme(bg);
+    document.getElementById('hexLabel').textContent=bg;
+    document.querySelectorAll('.theme-swatch').forEach(s=>s.classList.remove('active'));
+    addEvent('info','🎨 Color personalizado: '+bg);
+  });
+  
+  // Reset
+  document.getElementById('themeReset').addEventListener('click',()=>{
+    const def='#080e1a';
+    applyTheme(def);
+    document.getElementById('themeColorPicker').value=def;
+    document.getElementById('hexLabel').textContent=def;
+    document.querySelectorAll('.theme-swatch').forEach(s=>{
+      s.classList.toggle('active',s.dataset.bg===def);
+    });
+    addEvent('info','🎨 Tema restaurado al default');
+  });
+  
+  // Mark active
+  const cur=localStorage.getItem('hall_theme_bg')||'#080e1a';
+  document.querySelectorAll('.theme-swatch').forEach(s=>{
+    if(s.dataset.bg===cur)s.classList.add('active');
+  });
+  document.getElementById('hexLabel').textContent=cur;
+}
+
+// ============================================================
+function connectSSE(){
+  const es=new EventSource('/events');
+  es.onmessage=e=>{
+    try{
+      const d=JSON.parse(e.data);
+      updateUI(d);
+    }catch(ex){}
+  };
+  es.onerror=()=>{
+    document.getElementById('dotStatus').className='dot off';
+    document.getElementById('txtStatus').textContent='Desconectado (reintentando…)';
+    es.close();
+    setTimeout(connectSSE,2500);
+  };
+}
+
+// ============================================================
+// START
+// ============================================================
+window.addEventListener('DOMContentLoaded',()=>{
+  chartRaw=initRawChart(document.getElementById('chartRaw').getContext('2d'));
+  chartMv=initMvChart(document.getElementById('chartMv').getContext('2d'));
+  chartHisto=initHisto(document.getElementById('chartHisto').getContext('2d'));
+
+  // Clear events
+  document.getElementById('clearEvents').addEventListener('click',()=>{
+    events.length=0;
+    renderEvents();
+    addEvent('info','Registro limpiado');
+  });
+
+  // --- Theme system ---
+  initTheme();
+  
+  addEvent('info','Dashboard iniciado — conectando…');
+  connectSSE();
+
+  // Fallback polling
+  setInterval(()=>{
+    if(!lastData||Date.now()-(lastData.timestamp||0)>4000){
+      fetch('/api/hall').then(r=>r.json()).then(updateUI).catch(()=>{});
+    }
+  },3000);
+
+  // Re-check gauge animation
+  setInterval(()=>{
+    if(lastData){
+      const r=lastData.raw||0, d=r-BASELINE, ad=Math.abs(d);
+      document.getElementById('badgeRssi').textContent=`📶 -- dBm`;
+    }
+  },5000);
+});
+</script>
+</body>
+</html>
